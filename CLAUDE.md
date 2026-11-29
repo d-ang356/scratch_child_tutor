@@ -504,9 +504,9 @@ Verified against the action's sources — keep these mechanics when touching it:
   the full commit `4411a9e9…` (v1.0.290) instead of the mutable `@v1` tag —
   bump manually to pick up new action releases. At every bump, re-verify
   that every `with:` key this workflow passes still exists in the new
-  release's action.yml (unknown inputs fail silently); all nine were
-  verified present at `4411a9e9`. `check-secret` runs with
-  `permissions: {}` (it needs nothing).
+  release's action.yml (unknown inputs fail silently); all eight keys this
+  workflow passes were verified present at `4411a9e9`. `check-secret` runs
+  with `permissions: {}` (it needs nothing).
 - **Concurrency is split auto vs chat, and chat runs queue.** The group kind
   is `auto` for `pull_request` events and `chat` for mention/comment events,
   so an interactive `@claude` run cannot cancel an in-flight auto-review (a
