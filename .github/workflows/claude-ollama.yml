@@ -123,11 +123,21 @@ jobs:
           anthropic_api_key: ${{ secrets.OLLAMA_API_KEY }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
           use_sticky_comment: "true"
-          # Force tag mode: without it the auto-detected "agent" mode on
-          # pull_request events ran the session but silently posted nothing
-          # (two tool denials, "success", no comment — reproduced twice).
-          # Tag mode creates the review comment immediately and updates it,
-          # so a review is always visibly delivered.
+          # PRs created by our own @claude runs are authored by
+          # github-actions[bot] (the GITHUB_TOKEN identity), and the action
+          # refuses bot-initiated workflows by default (anti-loop guard: bot
+          # PR -> Claude review -> Claude push -> review...). Whitelist ONLY
+          # our bot — narrow, not "*", because no other bot can create PRs
+          # here unless the owner installs it.
+          allowed_bots: "github-actions[bot]"
+          # Without this, the auto-detected "agent" mode on pull_request events
+          # completed but posted nothing (two tool denials, "success", no
+          # comment — reproduced twice). This doesn't change mode detection:
+          # it pre-creates the review comment and streams the session's
+          # updates into it, so a review is always visibly delivered — even
+          # if the session then fails or hits tool denials. Composes with
+          # use_sticky_comment: the progress comment IS the sticky comment
+          # (same thread; a re-run replaces its content, not add a new one).
           track_progress: "true"
           prompt: |
             Review the changes in this pull request. Read the full diff and,
