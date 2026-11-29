@@ -183,6 +183,38 @@ Each run uploads the **Playwright HTML report** as a downloadable artifact and
 posts a **pass/fail summary** to the workflow run page (via JUnit +
 `dorny/test-reporter`).
 
+### AI code review & @claude assistant (Claude × Ollama Cloud)
+
+`.github/workflows/claude-ollama.yml` is a second workflow that runs alongside
+the test pipeline:
+
+- **Automatic PR review** — every PR opened/updated against `main` gets one
+  sticky review comment (severity-ordered: bugs → security → quality), written
+  against this repo's invariants (zero-dependency, CSP, safety gate, UTF-8
+  handling, literary Bulgarian) and the checked-in `CLAUDE.md`, which the
+  reviewer loads automatically.
+- **Interactive `@claude`** — comment `@claude <instructions>` on an issue or
+  PR and the assistant answers inline and can push a branch and open a PR
+  (e.g. *"@claude fix the failing splash test and open a PR"*).
+
+It talks to **Ollama Cloud's Anthropic-compatible API** with the **same
+`OLLAMA_API_KEY` secret** the test pipeline already uses, and the reviewer
+model is taken from a repo variable (`CLAUDE_MODEL`, falling back to
+`SCRATCH_MODEL`, then `glm-5.2`). Setup (one-time, after the test-CI setup):
+
+1. `Settings → Actions → General → Workflow permissions`: **Read and write**.
+2. Check **Allow GitHub Actions to create and approve pull requests**.
+3. Optional but recommended: install the
+   [Claude GitHub App](https://github.com/apps/claude) on the repo — responses
+   then post as `claude[bot]`, and PRs the bot opens also trigger the Playwright
+   CI workflow (PRs created with the default `GITHUB_TOKEN` do not trigger
+   other workflows).
+
+As with the test shards, the job is **skipped, not failed**, when the secret
+isn't configured — including PRs from forks. Each run performs real Ollama
+Cloud inference, so the review cost is your Ollama plan's, not GitHub's (Actions
+minutes on a public repo are free).
+
 ### Test layout
 ```
 playwright.config.js          webServer, reporters, projects (workers=1 — serial)
@@ -204,6 +236,7 @@ tests/
 Dockerfile                    app image (zero-dep, non-root USER node)
 docker-compose.yml            app + Playwright containers (shared DB volume)
 .github/workflows/playwright.yml
+.github/workflows/claude-ollama.yml  AI PR review + @claude assistant (claude-code-action on Ollama Cloud)
 scripts/test.sh / test.bat    no-Docker local run
 scripts/lint.js               zero-dep lint (syntax + eval/loose-== warnings + no-deps invariant + git local-data guard; `npm run lint`)
 ```

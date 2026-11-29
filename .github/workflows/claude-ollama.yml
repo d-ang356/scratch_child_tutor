@@ -1,0 +1,150 @@
+# AI code review + interactive @claude assistant, backed by Ollama Cloud.
+#
+# How it works (verified against anthropics/claude-code-action v1 sources):
+#   - The action has NO base-url/model inputs; it copies process.env wholesale
+#     into the Claude CLI invocation, so the job-level ANTHROPIC_* env vars
+#     below are the supported way to point it at a custom backend and pin the
+#     model.
+#   - Ollama's Claude Code integration expects ANTHROPIC_BASE_URL +
+#     ANTHROPIC_AUTH_TOKEN (sent as `Authorization: Bearer` to ollama.com).
+#   - The action's env validation ALSO hard-fails unless ANTHROPIC_API_KEY is
+#     set (it never reads ANTHROPIC_AUTH_TOKEN), so the key is passed twice:
+#     via the `anthropic_api_key` input (satisfies the check) and via
+#     ANTHROPIC_AUTH_TOKEN (what the CLI actually uses). Both carry the same
+#     key, so auth works whichever header the CLI picks.
+#   - The Claude GitHub App (https://github.com/apps/claude) is NOT required —
+#     github_token is passed explicitly. Installing it is still recommended:
+#     comments then post as claude[bot], and PRs the bot creates DO trigger the
+#     Playwright CI workflow (PRs created with GITHUB_TOKEN do not trigger
+#     other workflows).
+#   - `id-token: write` is intentionally NOT requested: it is only needed for
+#     GitHub App/OIDC-based auth, not for the API-key path used here.
+#
+# Cost note: every run performs real Ollama Cloud inference (one auto review
+# per PR push, one run per @claude comment). Same secret that playwright.yml
+# already uses; same billing.
+
+name: Claude (Ollama Cloud)
+
+on:
+  # 1. Automatic review — every PR that targets main (no App, no comment needed).
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+  # 2. Interactive — type "@claude <instructions>" on an issue, a PR comment,
+  #    or a PR review comment (also triggers on issue assignment / @claude in a
+  #    new issue body) and Claude answers inline and can push branches / open PRs.
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+  issues:
+    types: [opened, assigned]
+
+# Same idea as playwright.yml: cancel a superseded run on the same PR/issue so
+# rapid successive pushes / @claude comments don't run concurrently and fight
+# over the same sticky thread. Different PRs/issues run independently.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.issue.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write       # push claude/* branches and open PRs
+  pull-requests: write  # post the review / answer comments
+  issues: write         # reply on issues
+
+jobs:
+  # Same pattern as playwright.yml's check-secret: the `secrets` context is NOT
+  # available in a job-level `if`, so materialize it into a job output and gate
+  # the real job on `needs.*.outputs`. This also cleanly skips fork PRs (fork
+  # runs get no secrets, so has_key is false → job skipped instead of failing).
+  check-secret:
+    name: Check for Ollama API key
+    runs-on: ubuntu-latest
+    outputs:
+      has_key: ${{ steps.set.outputs.has_key }}
+    steps:
+      - id: set
+        env:
+          OLLAMA_API_KEY: ${{ secrets.OLLAMA_API_KEY }}
+        run: |
+          if [ -n "$OLLAMA_API_KEY" ]; then
+            echo "has_key=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_key=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  claude:
+    name: Claude review / assistant
+    needs: check-secret
+    if: needs.check-secret.outputs.has_key == 'true'
+    runs-on: ubuntu-latest
+    # Cap a hung model call / runaway agent loop.
+    timeout-minutes: 30
+    env:
+      # --- Ollama Cloud as the Anthropic-compatible backend ----------------
+      ANTHROPIC_BASE_URL: https://ollama.com
+      ANTHROPIC_AUTH_TOKEN: ${{ secrets.OLLAMA_API_KEY }}
+      # --- Model routing ----------------------------------------------------
+      # Plain model names — no `:cloud` suffix in direct-API mode
+      # (https://ollama.com); same rule as the app itself (server.js warns
+      # about it). Reviewer model defaults to the tutor's model var; set a
+      # repo variable CLAUDE_MODEL to pick a different one. All aliases are
+      # pinned so any internal fallback (including the small/fast model and
+      # subagents) resolves to a model that actually exists on Ollama.
+      ANTHROPIC_MODEL: ${{ vars.CLAUDE_MODEL || vars.SCRATCH_MODEL || 'glm-5.2' }}
+      ANTHROPIC_DEFAULT_OPUS_MODEL: ${{ vars.CLAUDE_MODEL || vars.SCRATCH_MODEL || 'glm-5.2' }}
+      ANTHROPIC_DEFAULT_SONNET_MODEL: ${{ vars.CLAUDE_MODEL || vars.SCRATCH_MODEL || 'glm-5.2' }}
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: ${{ vars.CLAUDE_MODEL || vars.SCRATCH_MODEL || 'glm-5.2' }}
+      CLAUDE_CODE_SUBAGENT_MODEL: ${{ vars.CLAUDE_MODEL || vars.SCRATCH_MODEL || 'glm-5.2' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history so the reviewer can see branch context, not just the merge ref.
+          fetch-depth: 0
+
+      # Belt-and-braces with rule 9: if the variable ever carries a `:cloud`
+      # suffix (local-app style), strip it here — this job always talks to
+      # https://ollama.com directly. GITHUB_ENV overrides the job-level mapping
+      # for subsequent steps.
+      - name: Strip :cloud suffix for direct API
+        run: |
+          M="${ANTHROPIC_MODEL%:cloud}"
+          echo "ANTHROPIC_MODEL=$M" >> "$GITHUB_ENV"
+
+      # Auto review — runs on every PR push. The Claude CLI loads the repo's
+      # checked-in CLAUDE.md automatically, so it already knows the project
+      # rules; the prompt below points it at the invariants that matter and
+      # asks for one concise, severity-ordered comment.
+      - name: Auto code review
+        if: github.event_name == 'pull_request'
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.OLLAMA_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          use_sticky_comment: "true"
+          prompt: |
+            Review the changes in this pull request. Read the full diff and,
+            where needed, the surrounding files. Post ONE concise review
+            comment ordered by severity: bugs and logic errors first, then
+            security issues, then quality/cleanup. The repo's CLAUDE.md
+            already applies to you — in particular flag changes that:
+            - add a runtime dependency (the app must stay zero-dependency)
+            - weaken the CSP or any other security header/cap
+            - weaken the two-layer safety gate (classifier + tutor prompt)
+            - mishandle UTF-8 chunk boundaries in request bodies
+            - touch user-facing Bulgarian strings in non-literary Bulgarian
+            Only report issues you can point at concretely (file + reason);
+            skip pure style nits. End with one overall verdict line:
+            approve / needs changes.
+          claude_args: "--max-turns 15"
+
+      # Interactive @claude — no `prompt` input, so the action runs in
+      # tag/mention mode and responds to the @claude thread that triggered it.
+      - name: Interactive @claude assistant
+        if: github.event_name != 'pull_request'
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.OLLAMA_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          claude_args: "--max-turns 30"

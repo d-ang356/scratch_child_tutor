@@ -259,6 +259,8 @@ Dockerfile                      app image (zero-dep, node:22-slim, non-root USER
 docker-compose.yml              scratch-app + official Playwright container (shared DB + preferences volume; `expose`, no host port)
 .github/workflows/playwright.yml CI: lint job + 2 test jobs (mock always, real gated on OLLAMA_API_KEY via check-secret; isolated compose projects; workers=1 serial; concurrency cancels superseded runs; reporter guarded + continue-on-error)
 scripts/test.sh / test.bat      no-Docker local test run
+.github/workflows/playwright.yml  CI: lint + mock/real Playwright shards
+.github/workflows/claude-ollama.yml  AI PR review + @claude assistant (claude-code-action on Ollama Cloud)
 scripts/lint.js                 zero-dep lint (`node --check` syntax pass + warning pass: eval/new Function, loose ==/!=; + package.json no-`dependencies` invariant + git local-data guard; `npm run lint`, runs in CI before tests)
 ```
 
@@ -431,6 +433,44 @@ scripts/lint.js                 zero-dep lint (`node --check` syntax pass + warn
   `continue-on-error: true`, so a missing report file or a fork PR's read-only
   token (`checks: write` denied) never fails the job — the `Run tests` step is
   the source of truth.
+
+## AI PR review workflow (.github/workflows/claude-ollama.yml)
+A second CI workflow alongside playwright.yml: an automatic code review of
+every PR and an interactive @claude assistant (issue/PR comments), backed by
+**anthropics/claude-code-action v1 with Ollama Cloud as the
+Anthropic-compatible backend** (`ANTHROPIC_BASE_URL=https://ollama.com`).
+Verified against the action's sources — keep these mechanics when touching it:
+- **Env passthrough is the mechanism.** The action has NO base-url/model
+  inputs; `base-action/src/parse-sdk-options.ts` copies `process.env`
+  wholesale into the CLI call, so the job-level `ANTHROPIC_BASE_URL`,
+  `ANTHROPIC_AUTH_TOKEN`, and model-alias vars (`ANTHROPIC_MODEL`,
+  `ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL`,
+  `CLAUDE_CODE_SUBAGENT_MODEL`) are the supported configuration surface.
+- **The key must be set twice.** The action's env validation
+  (`base-action/src/validate-env.ts`) hard-fails unless `ANTHROPIC_API_KEY`
+  is present — it never reads `ANTHROPIC_AUTH_TOKEN` — so the Ollama key goes
+  both into the `anthropic_api_key` input (satisfies validation) and into
+  `ANTHROPIC_AUTH_TOKEN` (the `Authorization: Bearer` credential the CLI
+  actually sends to ollama.com, per Ollama's own Claude Code docs). Both carry
+  the same key.
+- **Plain model name** — a step strips a `:cloud` suffix (rule 9); model
+  resolution order: `vars.CLAUDE_MODEL` → `vars.SCRATCH_MODEL` → `glm-5.2`.
+  All aliases are pinned so every internal fallback resolves to a model that
+  exists on Ollama.
+- **Secret gating reuses the check-secret job output pattern** from
+  playwright.yml (a job-level `if` cannot read `secrets`) — which also makes
+  fork PRs (no secrets) skip instead of fail.
+- **The Claude GitHub App is optional** (github_token passed explicitly), but
+  PRs created with GITHUB_TOKEN do NOT trigger playwright.yml (Actions-created
+  tokens can't trigger workflows); a PR created by the App's bot does — hence
+  "App recommended for interactive use" in the README.
+- `id-token: write` is deliberately absent (API-key auth, not OIDC/App path;
+  OLLAMA_ID token-request env vars are deleted by the action anyway).
+- The review prompt pins the load-bearing invariants (zero-dep, CSP + caps,
+  two-layer safety gate, UTF-8 chunking, literary Bulgarian) — keep it in sync
+  with those rules. The CLI also auto-loads this CLAUDE.md from the checkout.
+- Concurrency is grouped per PR/issue number; job has a 30-min timeout; each
+  run costs real Ollama Cloud tokens.
 
 ## Style guidelines
 - Match existing code: plain ES modules in browser, CommonJS in Node, minimal comments,
