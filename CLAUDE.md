@@ -424,9 +424,11 @@ scripts/lint.js                 zero-dep lint (`node --check` syntax pass + warn
   output (via an `env:`-mapped secret, not interpolated into the `run` script),
   then `if: ${{ needs.check-secret.outputs.has_key == 'true' }}` skips the whole
   real job when there is no key. (Triggers are `pull_request` to `main` and
-  `push` to `main` only — no `workflow_dispatch` — so the workflow never runs
-  without a PR or a push to `main`; a feature-branch push only triggers YAML
-  validation, not a run.) A `concurrency` block cancels superseded runs on the
+  `push` to `main`, plus `workflow_dispatch` for manual runs — a feature-branch
+  push only triggers YAML validation, not a run. A manual run is gated like
+  every run by `check-secret` (no key → lint + mock shard only, free), and the
+  concurrency group includes `event_name`, so a manual run gets its own group
+  and can't cancel an in-flight PR/push run.) A `concurrency` block cancels superseded runs on the
   same ref/event. CI reports: HTML report uploaded as an artifact (one per job);
   JUnit XML → `dorny/test-reporter` posts a pass/fail summary on the run. The
   reporter step is guarded with `hashFiles('test-results/junit.xml')` and

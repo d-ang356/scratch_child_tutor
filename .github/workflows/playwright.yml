@@ -5,6 +5,7 @@ on:
     branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
 
 # checks: write is for the pass/fail summary (dorny/test-reporter).
 permissions:
