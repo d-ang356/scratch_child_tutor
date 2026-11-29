@@ -458,7 +458,102 @@ Verified against the action's sources — keep these mechanics when touching it:
 - **Plain model name** — a step strips a `:cloud` suffix (rule 9); model
   resolution order: `vars.CLAUDE_MODEL` → `vars.SCRATCH_MODEL` → `glm-5.2`.
   All aliases are pinned so every internal fallback resolves to a model that
-  exists on Ollama.
+  exists on Ollama. A strip step removes a `:cloud` suffix from ALL five
+  model vars (main, aliases, subagent) — stripping only the main var would
+  leave fallbacks sending a suffixed name to the direct API (404s) while the
+  main model looks fine.
+- **`track_progress: "true"` pre-creates the review comment** and streams
+  session updates into it. Without it, agent mode on `pull_request` events
+  completed but posted nothing (the model's comment-tool calls were denied —
+  so a "successful" session had zero visible output, reproduced twice); with
+  it the comment exists immediately, so the auto-review is always visibly
+  delivered. It composes with `use_sticky_comment: "true"` — the progress
+  comment IS the sticky comment (same thread, re-run replaces content, not
+  adds a new one).
+- **`allowed_bots: "github-actions[bot]"` whitelists only our own bot** for
+  PR-initiated runs. The action refuses bot-initiated workflows by default
+  (anti-loop guard), and commits an interactive `@claude` run pushes to a PR
+  arrive as `github-actions[bot]` (the GITHUB_TOKEN identity), so that PR's
+  `synchronize` review was refused until whitelisted. Keep it narrow, never
+  `"*"`: bots cannot open PRs here unless the owner installs them. Bot
+  *comments* need no whitelist — `GITHUB_TOKEN` events never trigger
+  workflows. If runs ever switch to App-token identity, add `claude[bot]`.
+- **The "uncommitted CLAUDE.md" a reviewer sees in its own checkout is the
+  action's restore artifact, not maintainer state.** For `pull_request` runs
+  the action force-restores CLAUDE.md (and other sensitive paths) from the
+  base branch because the PR head is untrusted, so the checkout's `git
+  status` shows CLAUDE.md modified even on a fully clean repo, and the diff
+  can look like leftover maintainer edits (one run misjudged it as claiming
+  a `workflow_dispatch` that main lacked — it didn't; the checked PR *branch
+  head* predated the merge that added it). Don't treat the restore diff as
+  maintainer leftovers or act on it.
+- **Auto-review runs on EVERY `pull_request` event — including pure
+  branch-updates.** An earlier conditional skip (first-parent walk deciding
+  "merge-only push = no diff change = review-free") was deliberately REMOVED
+  on 2026-11-29: it interacted badly with concurrency cancellation and
+  max-turns failures (a push could remain unreviewed with nothing
+  re-triggering a review). The maintainer decided re-running the review on
+  branch-updates is acceptable Ollama-token cost; do not re-add a
+  conditional skip without discussion. Every run is still bounded by
+  `--max-turns 25` and the 30-minute job timeout.
+- **The auto-review cannot push; the action is pinned by SHA.** The review
+  step's `claude_args` adds `--disallowedTools 'Bash(git push:*)'` (quoted —
+  verified the action's shell-quote parsing keeps the pattern intact) so a
+  misfired "helpful fix" can't create pushes, each of which would trigger
+  another billed review. Both steps pin `anthropics/claude-code-action` to
+  the full commit `4411a9e9…` (v1.0.290) instead of the mutable `@v1` tag —
+  bump manually to pick up new action releases. At every bump, re-verify
+  that every `with:` key this workflow passes still exists in the new
+  release's action.yml (unknown inputs fail silently); all eight keys this
+  workflow passes were verified present at `4411a9e9`. `check-secret` runs
+  with `permissions: {}` (it needs nothing).
+- **Concurrency is split auto vs chat, and chat runs queue.** The group kind
+  is `auto` for `pull_request` events and `chat` for mention/comment events,
+  so an interactive `@claude` run cannot cancel an in-flight auto-review (a
+  canceled review leaves its pushes unreviewed and a frozen progress
+  comment). Within `auto`, superseded review runs still cancel. Within
+  `chat`, cancel-in-progress is false — the workflow fires on EVERY comment
+  on a thread, so unconditional cancel would kill in-flight `@claude`
+  sessions on any plain reply; chat runs queue instead, and GitHub keeps
+  only the newest pending run. The `pull_request` trigger is deliberately
+  UNfiltered (no `branches:`) — the maintainer wants auto-reviews on PRs
+  targeting ANY base branch, not just main; that is intended billing, not
+  a bug.
+- **Residual risk, deliberately accepted: the Ollama key lives in the review
+  session's own environment.** The env passthrough (`{...process.env}`) IS
+  the integration mechanism, so a prompt-injected session could read and
+  exfiltrate the key; the action's env-scrubbing only applies when
+  `allowed_non_write_users` is set (we don't use it). Mitigations are
+  key-side: spend cap on the Ollama account, periodic rotation, never reuse
+  the key across repos. Do not "fix" this by enabling
+  `allowed_non_write_users: '*'` — it changes the write-gate posture
+  without removing the exposure.
+- **Secret-disclosure guard on both steps.** `--append-system-prompt` on
+  both `claude_args` forbids revealing any env/secret value in comments,
+  files, commits, command output, or web requests (names only when
+  diagnosing). This is defense against ACCIDENTAL disclosure: Actions run
+  logs are already masked for `secrets:`-derived values by GitHub, so the
+  uncovered channels are bot comments and committed files. A *successful*
+  prompt injection can still override it — that residual is covered by the
+  env-key residual-risk bullet above, not by this guard. If editing the
+  string, keep it apostrophe-free (shell-quote parses `claude_args`).
+- **Injection surface — who triggers vs what the model reads.** Strangers
+  cannot trigger runs (the write-gate rejects before any model call — their
+  comments only spawn free Actions minutes that self-reject), but they CAN
+  comment on public issues/PRs, and by default the action's prompt includes
+  comment text from every user (`<comments>` has no permission filter; only
+  HTML-comment/invisible-char sanitization). Both steps set
+  `include_comments_by_actor: "d-ang356,github-actions[bot],claude[bot]"`
+  so outsider comment text never reaches Claude's context while multi-turn
+  @claude threads still work. Web access is disallowed on both steps
+  (`--disallowedTools 'WebFetch,WebSearch'`) — a fetched page would be the
+  last untrusted-content door into the session, so it is closed (fetched
+  content also could carry injection). If a task genuinely needs research,
+  do it maintainer-side (IDE / local session, which holds no repo secrets
+  in env) or temporarily drop the two WebFetch/WebSearch flags for one run.
+  Remaining accepted door: issues the maintainer assigns that someone else
+  authored ("Claude still reads the body — review it first", per the
+  action's security docs).
 - **Secret gating reuses the check-secret job output pattern** from
   playwright.yml (a job-level `if` cannot read `secrets`) — which also makes
   fork PRs (no secrets) skip instead of fail.
