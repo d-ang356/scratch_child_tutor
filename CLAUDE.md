@@ -457,6 +457,14 @@ Verified against the action's sources — keep these mechanics when touching it:
   resolution order: `vars.CLAUDE_MODEL` → `vars.SCRATCH_MODEL` → `glm-5.2`.
   All aliases are pinned so every internal fallback resolves to a model that
   exists on Ollama.
+- **`track_progress: "true"` pre-creates the review comment** and streams
+  session updates into it. Without it, agent mode on `pull_request` events
+  completed but posted nothing (the model's comment-tool calls were denied —
+  so a "successful" session had zero visible output, reproduced twice); with
+  it the comment exists immediately, so the auto-review is always visibly
+  delivered. It composes with `use_sticky_comment: "true"` — the progress
+  comment IS the sticky comment (same thread, re-run replaces content, not
+  adds a new one).
 - **Secret gating reuses the check-secret job output pattern** from
   playwright.yml (a job-level `if` cannot read `secrets`) — which also makes
   fork PRs (no secrets) skip instead of fail.
