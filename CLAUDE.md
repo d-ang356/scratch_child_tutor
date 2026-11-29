@@ -487,14 +487,15 @@ Verified against the action's sources — keep these mechanics when touching it:
   a `workflow_dispatch` that main lacked — it didn't; the checked PR *branch
   head* predated the merge that added it). Don't treat the restore diff as
   maintainer leftovers or act on it.
-- **The branch-update skip fails open on anything anomalous.** Besides the
-  first-parent walk (merge-only pushes to a PR skip the review — no PR diff
-  change, no reason to spend Ollama tokens), `git merge-base --is-ancestor
-  BEFORE AFTER` must hold: a backward force-push moves the head onto an
-  ancestor, which looks like an "empty range" but DID change the reviewed
-  diff, so it reviews instead. Unknown/absent BEFORE shas (force-push of a
-  pruned commit) review too; the runner's `bash -e` needs explicit
-  `set -o pipefail` for the pipeline-failure guard to fire.
+- **Auto-review runs on EVERY `pull_request` event — including pure
+  branch-updates.** An earlier conditional skip (first-parent walk deciding
+  "merge-only push = no diff change = review-free") was deliberately REMOVED
+  on 2026-11-29: it interacted badly with concurrency cancellation and
+  max-turns failures (a push could remain unreviewed with nothing
+  re-triggering a review). The maintainer decided re-running the review on
+  branch-updates is acceptable Ollama-token cost; do not re-add a
+  conditional skip without discussion. Every run is still bounded by
+  `--max-turns 25` and the 30-minute job timeout.
 - **The auto-review cannot push; the action is pinned by SHA.** The review
   step's `claude_args` adds `--disallowedTools 'Bash(git push:*)'` (quoted —
   verified the action's shell-quote parsing keeps the pattern intact) so a
