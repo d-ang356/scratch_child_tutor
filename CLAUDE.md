@@ -504,12 +504,18 @@ Verified against the action's sources — keep these mechanics when touching it:
   the full commit `4411a9e9…` (v1.0.290) instead of the mutable `@v1` tag —
   bump manually to pick up new action releases. `check-secret` runs with
   `permissions: {}` (it needs nothing).
-- **Concurrency is split auto vs chat.** The group kind is `auto` for
-  `pull_request` events and `chat` for mention/comment events, so an
-  interactive `@claude` run cannot cancel an in-flight auto-review (a
+- **Concurrency is split auto vs chat, and chat runs queue.** The group kind
+  is `auto` for `pull_request` events and `chat` for mention/comment events,
+  so an interactive `@claude` run cannot cancel an in-flight auto-review (a
   canceled review leaves its pushes unreviewed and a frozen progress
-  comment that only the next review run heals). Within one kind, superseded
-  runs on the same PR/issue still cancel.
+  comment). Within `auto`, superseded review runs still cancel. Within
+  `chat`, cancel-in-progress is false — the workflow fires on EVERY comment
+  on a thread, so unconditional cancel would kill in-flight `@claude`
+  sessions on any plain reply; chat runs queue instead, and GitHub keeps
+  only the newest pending run. The `pull_request` trigger is deliberately
+  UNfiltered (no `branches:`) — the maintainer wants auto-reviews on PRs
+  targeting ANY base branch, not just main; that is intended billing, not
+  a bug.
 - **Residual risk, deliberately accepted: the Ollama key lives in the review
   session's own environment.** The env passthrough (`{...process.env}`) IS
   the integration mechanism, so a prompt-injected session could read and

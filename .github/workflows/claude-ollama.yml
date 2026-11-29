@@ -29,7 +29,11 @@
 name: Claude (Ollama Cloud)
 
 on:
-  # 1. Automatic review — every PR that targets main (no App, no comment needed).
+  # 1. Automatic review — EVERY PR against ANY base branch. Branch filtering
+  #    was deliberately rejected (2026-11-29): the maintainer wants reviews
+  #    and billed runs for PRs targeting any branch, not just main (a plain
+  #    pull_request: block has no branches filter — that is a feature, keep
+  #    it). The Claude GitHub App is NOT required: no mention is needed.
   pull_request:
     types: [opened, synchronize, reopened]
 
@@ -43,14 +47,17 @@ on:
   issues:
     types: [opened, assigned]
 
-# Cancel a superseded run on the same PR/issue — but split kinds: 'chat'
-# (@claude interactive runs) and 'auto' (PR reviews) never cancel each other.
-# A canceled auto-review would leave its pushes unreviewed and a frozen
-# progress comment that only the next review run would heal. Within one kind,
-# superseded runs on the same PR/issue still cancel, as in playwright.yml.
+# 'auto' (PR reviews) cancel superseded review runs on the same PR, but
+# 'chat' (@claude) runs never cancel each other: this workflow fires on EVERY
+# issue/PR comment, and the concurrency group is per thread — with
+# unconditional cancel-in-progress, a plain reply of anyone on the thread
+# would kill an in-flight @claude session mid-task (frozen progress comment,
+# possibly a partially pushed branch). Cancel-in-progress is therefore true
+# only for pull_request events; chat runs queue instead, and when several are
+# pending GitHub keeps only the latest one (newest pending wins).
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && 'auto' || 'chat' }}-${{ github.event.pull_request.number || github.event.issue.number }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: write       # push claude/* branches and open PRs
