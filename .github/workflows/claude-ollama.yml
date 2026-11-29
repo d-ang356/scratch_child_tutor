@@ -123,6 +123,12 @@ jobs:
           anthropic_api_key: ${{ secrets.OLLAMA_API_KEY }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
           use_sticky_comment: "true"
+          # Force tag mode: without it the auto-detected "agent" mode on
+          # pull_request events ran the session but silently posted nothing
+          # (two tool denials, "success", no comment — reproduced twice).
+          # Tag mode creates the review comment immediately and updates it,
+          # so a review is always visibly delivered.
+          track_progress: "true"
           prompt: |
             Review the changes in this pull request. Read the full diff and,
             where needed, the surrounding files. Post ONE concise review
