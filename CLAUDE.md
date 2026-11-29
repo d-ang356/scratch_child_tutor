@@ -465,6 +465,23 @@ Verified against the action's sources — keep these mechanics when touching it:
   delivered. It composes with `use_sticky_comment: "true"` — the progress
   comment IS the sticky comment (same thread, re-run replaces content, not
   adds a new one).
+- **`allowed_bots: "github-actions[bot]"` whitelists only our own bot** for
+  PR-initiated runs. The action refuses bot-initiated workflows by default
+  (anti-loop guard), and commits an interactive `@claude` run pushes to a PR
+  arrive as `github-actions[bot]` (the GITHUB_TOKEN identity), so that PR's
+  `synchronize` review was refused until whitelisted. Keep it narrow, never
+  `"*"`: bots cannot open PRs here unless the owner installs them. Bot
+  *comments* need no whitelist — `GITHUB_TOKEN` events never trigger
+  workflows. If runs ever switch to App-token identity, add `claude[bot]`.
+- **The "uncommitted CLAUDE.md" a reviewer sees in its own checkout is the
+  action's restore artifact, not maintainer state.** For `pull_request` runs
+  the action force-restores CLAUDE.md (and other sensitive paths) from the
+  base branch because the PR head is untrusted, so the checkout's `git
+  status` shows CLAUDE.md modified even on a fully clean repo, and the diff
+  can look like leftover maintainer edits (one run misjudged it as claiming
+  a `workflow_dispatch` that main lacked — it didn't; the checked PR *branch
+  head* predated the merge that added it). Don't treat the restore diff as
+  maintainer leftovers or act on it.
 - **Secret gating reuses the check-secret job output pattern** from
   playwright.yml (a job-level `if` cannot read `secrets`) — which also makes
   fork PRs (no secrets) skip instead of fail.
