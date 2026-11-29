@@ -169,7 +169,12 @@ OLLAMA_API_KEY=<key> SCRATCH_MODEL=gpt-oss:20b PLAYWRIGHT_ARGS="--grep @real" np
 ```
 
 ### CI (GitHub Actions)
-`.github/workflows/playwright.yml` runs on every PR and push to `main`:
+`.github/workflows/playwright.yml` runs on every PR and push to `main`, and can
+also be run manually at any time from the Actions tab (`workflow_dispatch`) —
+a manual run is gated like every run (no `OLLAMA_API_KEY` secret configured →
+lint + mock shard only, free) and is grouped separately from PR/push runs
+(the concurrency group includes the event name, so a manual run cannot cancel
+an in-flight PR/push run):
 - **Lint** — a single `lint` job that both test shards depend on: `node scripts/lint.js`
   does a `node --check` syntax pass over every project JS file (zero-dependency,
   no `npm install` needed). A syntax error fails the pipeline before either shard
