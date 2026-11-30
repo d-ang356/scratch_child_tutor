@@ -202,39 +202,22 @@ the test pipeline:
   PR and the assistant answers inline and can push a branch and open a PR
   (e.g. *"@claude fix the failing splash test and open a PR"*).
 
-**In-band PR creation.** When an `@claude` task that started from an **issue**
-pushes changes to a branch, the session now opens the pull request itself with
-`gh pr create` (base = the repository default branch, explicit `--title`/`--body`,
-body ending with `Closes #<issue number>`) and posts the PR URL in its comment —
-instead of the older flow of only posting a manual "compare" link. Details:
+**In-band PR creation.** On an `@claude` task raised from an **issue**, the
+session opens the pull request itself with `gh pr create` (granted to the
+interactive step; body ends with `Closes #<issue number>`) and posts the PR
+URL in its comment instead of a manual "compare" link. This is best-effort,
+not deterministic — a missed run degrades to the compare-link flow, and
+follow-up turns reuse the existing PR's branch instead of opening duplicates.
 
-- Mechanism (`.github/workflows/claude-ollama.yml`, interactive step): a
-  step-level `GH_TOKEN` env lets the preinstalled `gh` CLI authenticate, and the
-  tool grant `--allowedTools 'Bash(gh pr create:*)' 'Bash(gh pr view:*)'`
-  (merged into the tag-mode default toolset) allows exactly those two commands.
-  The behavioral rules live in the step's `--append-system-prompt` ("PR RULE").
-- **Fallback, not failure:** this is not deterministic — it depends on model
-  compliance each session — so a missed run simply degrades to the compare-link
-  flow.
-- **Reuse:** if a PR already exists for the pushed branch (checked with the
-  read-only `gh pr view`), the follow-up turns push to that same PR instead of
-  opening duplicates. When the trigger itself is a PR or PR-review comment, no
-  new PR is created — the changes are pushed to that PR's branch.
-- **Safety invariants:** the auto-review step gets no `gh` tools at all (and
-  blocks `git push`), and `gh pr review` / `gh pr merge` / `gh pr edit` are
-  deliberately never granted to the interactive step, so bot approvals and
-  merges remain impossible. The wildcard patterns fail closed — compound
-  commands like `gh pr create && <anything>` are denied per subcommand.
-- The PR lives on its **own dedicated branch** (e.g. `claude/issue-8-…`), and
-  follow-up `@claude` turns on the same issue keep pushing to that branch/PR
-  until it is merged — the issue tracker stays clean of ad-hoc branches.
-- PRs created this way are authored by `github-actions[bot]`; since GitHub's
-  2026-06-11 change their CI workflows still run, but start in
-  `action_required` and need a one-time repo-admin/owner **"Approve workflows
-  to run"** click on the PR (see setup step 3). That approval covers every
-  workflow on the bot PR, including this workflow's **automatic PR review** —
-  which can surface additional gaps worth fixing before merge (it did exactly
-  that on the docs PR that first documented this feature).
+The PR lives on its **own dedicated branch** (e.g. `claude/issue-8-…`) and is
+authored by `github-actions[bot]`; the repository admin/owner must enable its
+workflows with a one-time **"Approve workflows to run"** click (see setup step
+3) — that approval covers the **automatic PR review** too, which may surface
+additional gaps before merge. The auto-review step gets no `gh` tools, and
+`gh pr review` / `gh pr merge` / `gh pr edit` are never granted, so bot
+approvals and merges remain impossible. Deeper detail lives in
+`.github/workflows/claude-ollama.yml` (`PR RULE` in the interactive step's
+`--append-system-prompt`).
 
 It talks to **Ollama Cloud's Anthropic-compatible API** with the **same
 `OLLAMA_API_KEY` secret** the test pipeline already uses, and the reviewer
