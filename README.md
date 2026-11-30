@@ -202,6 +202,23 @@ the test pipeline:
   PR and the assistant answers inline and can push a branch and open a PR
   (e.g. *"@claude fix the failing splash test and open a PR"*).
 
+**In-band PR creation.** On an `@claude` task raised from an **issue**, the
+session opens the pull request itself with `gh pr create` (granted to the
+interactive step; body carries `Closes #<issue number>`) and posts the PR
+URL in its comment instead of a manual "compare" link. This is best-effort,
+not deterministic — a missed run degrades to the compare-link flow, and
+follow-up turns reuse the existing PR's branch instead of opening duplicates.
+
+The PR lives on its **own dedicated branch** (e.g. `claude/issue-8-…`) and is
+authored by `github-actions[bot]`; the repository admin/owner must enable its
+workflows with a one-time **"Approve workflows to run"** click (see setup step
+3) — that approval covers the **automatic PR review** too, which may surface
+additional gaps before merge. The auto-review step gets no `gh` tools, and
+`gh pr review` / `gh pr merge` / `gh pr edit` are never granted, so bot
+approvals and merges remain impossible. Deeper detail lives in
+`.github/workflows/claude-ollama.yml` (`PR RULE` in the interactive step's
+`--append-system-prompt`).
+
 It talks to **Ollama Cloud's Anthropic-compatible API** with the **same
 `OLLAMA_API_KEY` secret** the test pipeline already uses, and the reviewer
 model is taken from a repo variable (`CLAUDE_MODEL`, falling back to
@@ -212,8 +229,10 @@ model is taken from a repo variable (`CLAUDE_MODEL`, falling back to
 3. Optional but recommended: install the
    [Claude GitHub App](https://github.com/apps/claude) on the repo — responses
    then post as `claude[bot]`, and PRs the bot opens also trigger the Playwright
-   CI workflow (PRs created with the default `GITHUB_TOKEN` do not trigger
-   other workflows).
+   CI workflow without extra clicks (note: PRs created with the default
+   `GITHUB_TOKEN` DO trigger workflows since GitHub's 2026-06-11 change — they
+   just start in `action_required` and need a one-time maintainer
+   "Approve workflows to run" click on the PR).
 
 As with the test shards, the job is **skipped, not failed**, when the secret
 isn't configured — including PRs from forks. Each run performs real Ollama
