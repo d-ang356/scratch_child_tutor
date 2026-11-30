@@ -527,7 +527,10 @@ Verified against the action's sources — keep these mechanics when touching it:
   key-side: spend cap on the Ollama account, periodic rotation, never reuse
   the key across repos. Do not "fix" this by enabling
   `allowed_non_write_users: '*'` — it changes the write-gate posture
-  without removing the exposure.
+  without removing the exposure. Additionally, the interactive step holds
+  **GITHUB_TOKEN in a step-level `GH_TOKEN` env** (for in-band `gh pr create`)
+  — the token-value leak channel through gh/PR metadata is prompt-guarded
+  only (same class); the token is per-job, repo-scoped, and masked in run logs.
 - **Secret-disclosure guard on both steps.** `--append-system-prompt` on
   both `claude_args` forbids revealing any env/secret value in comments,
   files, commits, command output, or web requests (names only when
@@ -554,13 +557,27 @@ Verified against the action's sources — keep these mechanics when touching it:
   Remaining accepted door: issues the maintainer assigns that someone else
   authored ("Claude still reads the body — review it first", per the
   action's security docs).
+- **In-band PR creation (interactive step, being tested via an issue):**
+  `--allowedTools 'Bash(gh pr create:*)' 'Bash(gh pr view:*)'` + step-level
+  `GH_TOKEN: ${{ github.token }}` lets a session run `gh pr create` after
+  pushing (body ends with `Closes #N`; single --append-system-prompt also
+  carries the PR RULE: reuse the existing PR for follow-up turns on the same
+  issue, never create one for a PR-context trigger). NOT deterministic —
+  model compliance per session; failures degrade to the compare-link flow.
+  Pattern semantics verified fail-closed (compound commands split per
+  subcommand). **INVARIANT: never add Bash(gh pr review:*), Bash(gh pr
+  merge:*) or gh pr edit to this step** — with the create/approve checkbox
+  ON, the tool grant is the only thing keeping bot approvals impossible.
 - **Secret gating reuses the check-secret job output pattern** from
   playwright.yml (a job-level `if` cannot read `secrets`) — which also makes
   fork PRs (no secrets) skip instead of fail.
-- **The Claude GitHub App is optional** (github_token passed explicitly), but
-  PRs created with GITHUB_TOKEN do NOT trigger playwright.yml (Actions-created
-  tokens can't trigger workflows); a PR created by the App's bot does — hence
-  "App recommended for interactive use" in the README.
+- **The Claude GitHub App is optional** (github_token passed explicitly), and
+  the App is recommended for identity (claude[bot]) rather than CI triggering:
+  since GitHub's **2026-06-11** change, PRs created with GITHUB_TOKEN **do**
+  trigger workflows — the runs start in `action_required` and need a one-time
+  maintainer "Approve workflows to run" click on the PR (new bot push → new
+  approval). The older claim "GITHUB_TOKEN PRs never trigger workflows" is
+  outdated.
 - `id-token: write` is deliberately absent (API-key auth, not OIDC/App path;
   OLLAMA_ID token-request env vars are deleted by the action anyway).
 - The review prompt pins the load-bearing invariants (zero-dep, CSP + caps,

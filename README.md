@@ -450,6 +450,20 @@ or endorse this project** (the wording recommended by the LEGO Group's
 "Fair Play" guidelines). No Scratch or LEGO logos are used by this app, and
 nothing here is an official LEGO or Scratch product.
 
+**AI-assisted development & related trademarks.** This project was developed
+with the assistance of AI models — code, documentation, and CI workflows were
+drafted and iterated with the help of **GLM-5.2** and **GLM-5.3-flash**
+(model family by Z.ai), served through the Ollama backend, and by open-source
+GitHub automation (Anthropic's `claude-code-action`) for AI-assisted PR review;
+every change was instructed, guided, refined, reviewed and approved by the
+owner of the repository.
+**Anthropic (Claude, Claude Code), Ollama, Z.ai (GLM), and GitHub are
+independent trademarks of their respective owners; none of them sponsors,
+authorizes, is affiliated with, or endorses this project**, and no logos are
+used. The reference to an "Anthropic-compatible" API describes the wire
+protocol used for interoperability and implies no relationship with, or
+approval by, Anthropic or any other provider.
+
 If you clone, fork, or deploy this project, **you are responsible for your own
 Ollama setup and for what data you send where** — including the optional, **off
 by default** Build-help fetch described under "Privacy & data" (you choose
