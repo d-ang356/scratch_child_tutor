@@ -202,6 +202,34 @@ the test pipeline:
   PR and the assistant answers inline and can push a branch and open a PR
   (e.g. *"@claude fix the failing splash test and open a PR"*).
 
+**In-band PR creation.** When an `@claude` task that started from an **issue**
+pushes changes to a branch, the session now opens the pull request itself with
+`gh pr create` (base = the repository default branch, explicit `--title`/`--body`,
+body ending with `Closes #<issue number>`) and posts the PR URL in its comment —
+instead of the older flow of only posting a manual "compare" link. Details:
+
+- Mechanism (`.github/workflows/claude-ollama.yml`, interactive step): a
+  step-level `GH_TOKEN` env lets the preinstalled `gh` CLI authenticate, and the
+  tool grant `--allowedTools 'Bash(gh pr create:*)' 'Bash(gh pr view:*)'`
+  (merged into the tag-mode default toolset) allows exactly those two commands.
+  The behavioral rules live in the step's `--append-system-prompt` ("PR RULE").
+- **Fallback, not failure:** this is not deterministic — it depends on model
+  compliance each session — so a missed run simply degrades to the compare-link
+  flow.
+- **Reuse:** if a PR already exists for the pushed branch (checked with the
+  read-only `gh pr view`), the follow-up turns push to that same PR instead of
+  opening duplicates. When the trigger itself is a PR or PR-review comment, no
+  new PR is created — the changes are pushed to that PR's branch.
+- **Safety invariants:** the auto-review step gets no `gh` tools at all (and
+  blocks `git push`), and `gh pr review` / `gh pr merge` / `gh pr edit` are
+  deliberately never granted to the interactive step, so bot approvals and
+  merges remain impossible. The wildcard patterns fail closed — compound
+  commands like `gh pr create && <anything>` are denied per subcommand.
+- PRs created this way are authored by `github-actions[bot]`; since GitHub's
+  2026-06-11 change their CI workflows start in `action_required` and need a
+  one-time maintainer **"Approve workflows to run"** click on the PR (see
+  setup step 3).
+
 It talks to **Ollama Cloud's Anthropic-compatible API** with the **same
 `OLLAMA_API_KEY` secret** the test pipeline already uses, and the reviewer
 model is taken from a repo variable (`CLAUDE_MODEL`, falling back to
