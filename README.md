@@ -204,7 +204,7 @@ the test pipeline:
 
 **In-band PR creation.** On an `@claude` task raised from an **issue**, the
 session opens the pull request itself with `gh pr create` (granted to the
-interactive step; body ends with `Closes #<issue number>`) and posts the PR
+interactive step; body carries `Closes #<issue number>`) and posts the PR
 URL in its comment instead of a manual "compare" link. This is best-effort,
 not deterministic — a missed run degrades to the compare-link flow, and
 follow-up turns reuse the existing PR's branch instead of opening duplicates.
