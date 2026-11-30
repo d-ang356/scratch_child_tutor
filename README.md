@@ -225,10 +225,16 @@ instead of the older flow of only posting a manual "compare" link. Details:
   deliberately never granted to the interactive step, so bot approvals and
   merges remain impossible. The wildcard patterns fail closed — compound
   commands like `gh pr create && <anything>` are denied per subcommand.
+- The PR lives on its **own dedicated branch** (e.g. `claude/issue-8-…`), and
+  follow-up `@claude` turns on the same issue keep pushing to that branch/PR
+  until it is merged — the issue tracker stays clean of ad-hoc branches.
 - PRs created this way are authored by `github-actions[bot]`; since GitHub's
-  2026-06-11 change their CI workflows start in `action_required` and need a
-  one-time maintainer **"Approve workflows to run"** click on the PR (see
-  setup step 3).
+  2026-06-11 change their CI workflows still run, but start in
+  `action_required` and need a one-time repo-admin/owner **"Approve workflows
+  to run"** click on the PR (see setup step 3). That approval covers every
+  workflow on the bot PR, including this workflow's **automatic PR review** —
+  which can surface additional gaps worth fixing before merge (it did exactly
+  that on the docs PR that first documented this feature).
 
 It talks to **Ollama Cloud's Anthropic-compatible API** with the **same
 `OLLAMA_API_KEY` secret** the test pipeline already uses, and the reviewer
@@ -240,8 +246,10 @@ model is taken from a repo variable (`CLAUDE_MODEL`, falling back to
 3. Optional but recommended: install the
    [Claude GitHub App](https://github.com/apps/claude) on the repo — responses
    then post as `claude[bot]`, and PRs the bot opens also trigger the Playwright
-   CI workflow (PRs created with the default `GITHUB_TOKEN` do not trigger
-   other workflows).
+   CI workflow without extra clicks (note: PRs created with the default
+   `GITHUB_TOKEN` DO trigger workflows since GitHub's 2026-06-11 change — they
+   just start in `action_required` and need a one-time maintainer
+   "Approve workflows to run" click on the PR).
 
 As with the test shards, the job is **skipped, not failed**, when the secret
 isn't configured — including PRs from forks. Each run performs real Ollama
